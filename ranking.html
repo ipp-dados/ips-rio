@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ranking das Regiões Administrativas – IPS Rio 2026</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+  /* ===== CONFIGURAÇÃO RÁPIDA =====
+     Nome da planilha (na mesma pasta deste arquivo) e quantas RAs mostrar no resumo. */
+  var PLANILHA = "ranking-ips-rio-2026.xlsx";
+  var LINHAS_RESUMO = 5;
+</script>
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { font-family: "Plus Jakarta Sans", "Avenir Next", "Avenir", "Segoe UI", Arial, sans-serif; color: #13285A; }
+
+  .rk {
+    margin: 4px;
+    padding: 24px 22px 14px;
+    background: #FFFFFF;
+    border: 1px solid #E3EBEE;
+    border-radius: 20px;
+    box-shadow: 0 4px 16px rgba(19, 40, 90, 0.06);
+  }
+  .rk__topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .rk__titulo { display: flex; align-items: center; gap: 14px; margin: 0; font-size: clamp(19px, 2.4vw, 24px); font-weight: 800; color: #13285A; }
+  .rk__titulo span { width: 12px; height: 12px; border-radius: 50%; background: #12B0C8; flex: none; }
+  .rk__sub { margin: 4px 0 0 26px; font-size: 15px; color: #3B4A5E; }
+  .rk__botao {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 18px; border: 1.5px solid #085A70; border-radius: 999px;
+    color: #085A70; font-size: 14px; font-weight: 700; text-decoration: none;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .rk__botao:hover { background: #085A70; color: #FFFFFF; }
+  .rk__botao b { font-size: 18px; line-height: 1; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  thead th { background: #E3F1F5; color: #13285A; font-weight: 800; text-align: left; padding: 13px 16px; }
+  thead th:first-child { border-radius: 10px 0 0 10px; width: 20%; }
+  thead th:last-child { border-radius: 0 10px 10px 0; width: 22%; }
+  tbody td { padding: 11px 16px; border-bottom: 1px solid #E8EEF0; color: #1F2F4A; }
+  tbody tr:last-child td { border-bottom: none; }
+  td.pos, th.pos { text-align: center; }
+  td.val, th.val { text-align: left; font-variant-numeric: tabular-nums; }
+  tbody tr:hover td { background: #F4F9FB; }
+  .rk__msg { padding: 24px 16px; color: #53616C; text-align: center; }
+  .rk__fonte { margin: 10px 4px 0; font-size: 12px; color: #68757C; }
+</style>
+</head>
+<body>
+  <section class="rk">
+    <div class="rk__topo">
+      <div>
+        <h2 class="rk__titulo"><span></span>Ranking das Regiões Administrativas</h2>
+        <p class="rk__sub">Veja a posição da sua região no IPS Rio 2026.</p>
+      </div>
+      <a class="rk__botao" id="rk-botao" href="?todas=1" target="_blank" rel="noopener">Ver todas as RAs <b>›</b></a>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th class="pos">Posição</th><th>Região Administrativa</th><th class="val">Índice IPS 2026</th></tr>
+      </thead>
+      <tbody id="rk-corpo">
+        <tr><td colspan="3" class="rk__msg">Carregando ranking…</td></tr>
+      </tbody>
+    </table>
+    <p class="rk__fonte" id="rk-fonte"></p>
+  </section>
+
+<script>
+(function () {
+  var todas = /[?&]todas=1/.test(location.search);
+  var corpo = document.getElementById("rk-corpo");
+  var botao = document.getElementById("rk-botao");
+  if (todas) { botao.style.display = "none"; }
+
+  function semAcento(s) {
+    return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+  function paraNumero(v) {
+    if (typeof v === "number") return v;
+    var s = String(v || "").trim().replace(/\s/g, "");
+    if (s.indexOf(",") > -1) s = s.replace(/\./g, "").replace(",", ".");
+    var n = parseFloat(s);
+    return isNaN(n) ? null : n;
+  }
+  function formata(n) {
+    return n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  }
+  function escapa(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function mensagem(t) { corpo.innerHTML = '<tr><td colspan="3" class="rk__msg">' + t + "</td></tr>"; }
+
+  fetch(PLANILHA + "?v=" + Date.now())
+    .then(function (r) { if (!r.ok) throw new Error("Planilha não encontrada (" + r.status + ")"); return r.arrayBuffer(); })
+    .then(function (buf) {
+      var wb = XLSX.read(buf, { type: "array" });
+      var nomeAba = wb.SheetNames.find(function (n) { return semAcento(n) === "ranking"; }) || wb.SheetNames[0];
+      var linhas = XLSX.utils.sheet_to_json(wb.Sheets[nomeAba], { defval: "" });
+      if (!linhas.length) { mensagem("A planilha está vazia."); return; }
+
+      var cols = Object.keys(linhas[0]);
+      var colRA = cols.find(function (c) { return semAcento(c).indexOf("regiao") > -1; }) || cols[0];
+      var colIdx = cols.find(function (c) { var s = semAcento(c); return s.indexOf("indice") > -1 || s.indexOf("ips") > -1; }) || cols[1];
+
+      var dados = linhas
+        .map(function (l) { return { ra: String(l[colRA]).trim(), v: paraNumero(l[colIdx]) }; })
+        .filter(function (d) { return d.ra && d.v !== null; })
+        .sort(function (a, b) { return b.v - a.v; });
+
+      if (!dados.length) { mensagem("Nenhuma linha válida encontrada na planilha."); return; }
+
+      // posição com empate: mesmo valor (1 casa decimal) = mesma posição
+      var pos = 0, anterior = null;
+      dados.forEach(function (d, i) {
+        var arred = Math.round(d.v * 10);
+        if (arred !== anterior) { pos = i + 1; anterior = arred; }
+        d.pos = pos;
+      });
+
+      var mostrar = todas ? dados : dados.slice(0, LINHAS_RESUMO);
+      var html = mostrar.map(function (d) {
+        return '<tr><td class="pos">' + d.pos + "</td><td>" + escapa(d.ra) + '</td><td class="val">' + formata(d.v) + "</td></tr>";
+      }).join("");
+      if (!todas && dados.length > LINHAS_RESUMO) {
+        html += '<tr><td class="pos">…</td><td>…</td><td class="val">…</td></tr>';
+      }
+      corpo.innerHTML = html;
+      document.getElementById("rk-fonte").textContent =
+        dados.length + " Regiões Administrativas · ordenadas pelo Índice IPS 2026";
+    })
+    .catch(function (e) { mensagem("Não foi possível carregar o ranking. " + escapa(e.message)); });
+})();
+</script>
+</body>
+</html>
